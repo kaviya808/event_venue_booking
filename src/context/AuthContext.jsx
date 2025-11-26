@@ -25,6 +25,7 @@ export const AuthProvider = ({ children }) => {
         try {
             const userData = await authService.login(email, password);
             setUser(userData);
+            localStorage.setItem('token', userData.token);
             return { success: true };
         } catch (error) {
             return {
@@ -50,6 +51,7 @@ export const AuthProvider = ({ children }) => {
         logout,
         hasRole,
         isAuthenticated: !!user,
+        token: localStorage.getItem('token'),
     };
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

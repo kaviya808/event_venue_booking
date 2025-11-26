@@ -64,12 +64,7 @@ const Sidebar = () => {
             path: '/users',
             roles: ['ADMIN'],
         },
-        {
-            text: 'Notifications',
-            icon: <Notifications />,
-            path: '/notifications',
-            roles: ['ADMIN', 'MANAGER', 'USER'],
-        },
+
     ];
 
     const handleClick = (item) => {

@@ -6,7 +6,7 @@ const Profile = () => {
     const { user } = useAuth();
 
     return (
-        <Box>
+        <Box sx={{ width: '100%', m: 0, p: 0 }}>
             <Typography variant="h4" gutterBottom>
                 User Profile
             </Typography>

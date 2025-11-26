@@ -12,8 +12,9 @@ import Dashboard from './pages/Dashboard';
 import Bookings from './pages/Bookings';
 import CreateBooking from './pages/CreateBooking';
 import Venues from './pages/Venues';
+import CreateVenue from './pages/CreateVenue';
 import Notifications from './pages/Notifications';
-import Users from './pages/Users';
+import UserManagement from './pages/UserManagement';
 import Profile from './pages/Profile';
 
 // Layout component for authenticated pages
@@ -23,7 +24,7 @@ const Layout = ({ children }) => {
             <Header />
             <Box sx={{ display: 'flex', flex: 1 }}>
                 <Sidebar />
-                <Box component="main" sx={{ flexGrow: 1, p: 3, ml: '240px', mt: '64px' }}>
+                <Box component="main" sx={{ flexGrow: 1, ml: '0px', mt: '0px', p: 2 }}>
                     {children}
                 </Box>
             </Box>
@@ -88,7 +89,7 @@ function App() {
                             element={
                                 <ProtectedRoute>
                                     <Layout>
-                                        <Venues /> {/* Using Venues list as placeholder for now, or create CreateVenue later */}
+                                        <CreateVenue />
                                     </Layout>
                                 </ProtectedRoute>
                             }
@@ -108,7 +109,7 @@ function App() {
                             element={
                                 <ProtectedRoute>
                                     <Layout>
-                                        <Users />
+                                        <UserManagement />
                                     </Layout>
                                 </ProtectedRoute>
                             }

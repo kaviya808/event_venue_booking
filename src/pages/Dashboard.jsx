@@ -30,7 +30,7 @@ const Dashboard = () => {
     ];
 
     return (
-        <Box>
+        <Box sx={{ width: '100%', m: 0, p: 0 }}>
             <Box sx={{ mb: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div>
                     <Typography variant="h4" gutterBottom fontWeight={700}>
