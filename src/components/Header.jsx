@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
     AppBar,
     Toolbar,
@@ -20,12 +20,58 @@ import {
 } from '@mui/icons-material';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import axios from 'axios';
 
 const Header = () => {
     const [anchorEl, setAnchorEl] = React.useState(null);
     const [notificationAnchorEl, setNotificationAnchorEl] = React.useState(null);
+    const [notifications, setNotifications] = useState([]);
+    const [unreadCount, setUnreadCount] = useState(0);
     const navigate = useNavigate();
-    const { user, logout } = useAuth();
+    const { user, logout, token } = useAuth();
+
+    // Fetch unread count
+    const fetchUnreadCount = async () => {
+        try {
+            const response = await axios.get('/api/notifications/unread-count', {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            setUnreadCount(response.data.count || 0);
+        } catch (err) {
+            console.error('Failed to fetch unread count', err);
+        }
+    };
+
+    // Fetch recent notifications for dropdown
+    const fetchRecentNotifications = async () => {
+        try {
+            const response = await axios.get('/api/notifications?page=0&size=5', {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (response.data.content) {
+                setNotifications(response.data.content);
+            } else if (Array.isArray(response.data)) {
+                setNotifications(response.data.slice(0, 5));
+            }
+        } catch (err) {
+            console.error('Failed to fetch notifications', err);
+        }
+    };
+
+    // Fetch on mount and every 30 seconds
+    useEffect(() => {
+        if (token) {
+            fetchUnreadCount();
+            fetchRecentNotifications();
+
+            const interval = setInterval(() => {
+                fetchUnreadCount();
+                fetchRecentNotifications();
+            }, 30000); // Refresh every 30 seconds
+
+            return () => clearInterval(interval);
+        }
+    }, [token]);
 
     const handleMenu = (event) => {
         setAnchorEl(event.currentTarget);
@@ -43,36 +89,39 @@ const Header = () => {
 
     const handleNotificationClick = (event) => {
         setNotificationAnchorEl(event.currentTarget);
+        fetchRecentNotifications(); // Refresh when opening
     };
 
     const handleNotificationClose = () => {
         setNotificationAnchorEl(null);
     };
 
-    // Mock notifications based on role
-    const getNotifications = () => {
-        const roles = user?.roles || [];
-        if (roles.includes('ADMIN')) {
-            return [
-                { id: 1, text: 'New venue "Grand Hall" created', time: '5 mins ago', read: false },
-                { id: 2, text: 'User registration request: John Doe', time: '1 hour ago', read: false },
-                { id: 3, text: 'System maintenance scheduled', time: '2 hours ago', read: true },
-            ];
-        } else if (roles.includes('MANAGER')) {
-            return [
-                { id: 1, text: 'Booking #123 approved', time: '10 mins ago', read: false },
-                { id: 2, text: 'New review for "Sunset Garden"', time: '3 hours ago', read: true },
-            ];
-        } else {
-            return [
-                { id: 1, text: 'Your booking #456 is confirmed', time: '1 day ago', read: false },
-                { id: 2, text: 'Reminder: Event tomorrow', time: '2 days ago', read: true },
-            ];
+    const handleNotificationItemClick = async (notificationId) => {
+        try {
+            // Mark as read
+            await axios.put(`/api/notifications/${notificationId}/read`, {}, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+
+            // Refresh data
+            await fetchUnreadCount();
+            await fetchRecentNotifications();
+        } catch (err) {
+            console.error('Failed to mark notification as read', err);
         }
+        handleNotificationClose();
     };
 
-    const notifications = getNotifications();
-    const unreadCount = notifications.filter(n => !n.read).length;
+    const formatTimeAgo = (dateString) => {
+        const date = new Date(dateString);
+        const now = new Date();
+        const secondsAgo = Math.floor((now - date) / 1000);
+
+        if (secondsAgo < 60) return 'Just now';
+        if (secondsAgo < 3600) return `${Math.floor(secondsAgo / 60)} mins ago`;
+        if (secondsAgo < 86400) return `${Math.floor(secondsAgo / 3600)} hours ago`;
+        return `${Math.floor(secondsAgo / 86400)} days ago`;
+    };
 
     return (
         <AppBar position="sticky" elevation={2}>
@@ -111,13 +160,20 @@ const Header = () => {
                             </MenuItem>
                         ) : (
                             notifications.map((notification) => (
-                                <MenuItem key={notification.id} onClick={handleNotificationClose} sx={{ whiteSpace: 'normal' }}>
+                                <MenuItem
+                                    key={notification.id}
+                                    onClick={() => handleNotificationItemClick(notification.id)}
+                                    sx={{
+                                        whiteSpace: 'normal',
+                                        bgcolor: notification.isRead ? 'transparent' : 'action.hover'
+                                    }}
+                                >
                                     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-                                        <Typography variant="body2" fontWeight={notification.read ? 400 : 600}>
-                                            {notification.text}
+                                        <Typography variant="body2" fontWeight={notification.isRead ? 400 : 600}>
+                                            {notification.title || notification.message}
                                         </Typography>
                                         <Typography variant="caption" color="text.secondary">
-                                            {notification.time}
+                                            {formatTimeAgo(notification.createdAt)}
                                         </Typography>
                                     </Box>
                                 </MenuItem>

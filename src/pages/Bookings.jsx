@@ -18,7 +18,9 @@ import {
     DialogTitle,
     DialogContent,
     DialogActions,
-    TextField
+    TextField,
+    TablePagination,
+    InputAdornment
 } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import AddIcon from '@mui/icons-material/Add';
@@ -26,9 +28,13 @@ import EditIcon from '@mui/icons-material/Edit';
 import CheckIcon from '@mui/icons-material/Check';
 import CloseIcon from '@mui/icons-material/Close';
 import DeleteIcon from '@mui/icons-material/Delete';
+import CancelIcon from '@mui/icons-material/Cancel';
+import CurrencyExchangeIcon from '@mui/icons-material/CurrencyExchange';
+import SearchIcon from '@mui/icons-material/Search';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
 import { format } from 'date-fns';
+import paymentService from '../services/paymentService';
 
 const Bookings = () => {
     const navigate = useNavigate();
@@ -42,6 +48,21 @@ const Bookings = () => {
     const [editDialogOpen, setEditDialogOpen] = useState(false);
     const [selectedBooking, setSelectedBooking] = useState(null);
     const [rejectionReason, setRejectionReason] = useState('');
+    const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+    const [bookingToDelete, setBookingToDelete] = useState(null);
+
+    // Pagination and Search state
+    const [page, setPage] = useState(0);
+    const [rowsPerPage, setRowsPerPage] = useState(10);
+    const [searchQuery, setSearchQuery] = useState('');
+    const [totalElements, setTotalElements] = useState(0);
+
+    // New state for cancellation and refund
+    const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
+    const [cancellationReason, setCancellationReason] = useState('');
+    const [refundDialogOpen, setRefundDialogOpen] = useState(false);
+    const [refundPaymentDetails, setRefundPaymentDetails] = useState(null);
+
     const [editFormData, setEditFormData] = useState({
         eventName: '',
         eventDescription: '',
@@ -58,17 +79,29 @@ const Bookings = () => {
     const canApprove = isAdmin || isManager;
     const showActions = canUpdate || canDelete || canApprove;
 
-    // Fetch bookings on mount
+    // Fetch bookings on mount and when params change
     useEffect(() => {
         fetchBookings();
-    }, []);
+    }, [page, rowsPerPage, searchQuery]);
 
     const fetchBookings = async () => {
         try {
             const response = await axios.get('/api/bookings', {
+                params: {
+                    page: page,
+                    size: rowsPerPage,
+                    search: searchQuery
+                },
                 headers: { Authorization: `Bearer ${token}` }
             });
-            setBookings(response.data);
+
+            if (response.data.content) {
+                setBookings(response.data.content);
+                setTotalElements(response.data.totalElements);
+            } else {
+                setBookings(response.data);
+                setTotalElements(response.data.length);
+            }
         } catch (err) {
             console.error('Failed to fetch bookings', err);
             setError('Failed to load bookings');
@@ -95,8 +128,6 @@ const Bookings = () => {
 
     const handleUpdate = async () => {
         try {
-            // Note: You'll need to create an update endpoint in the backend
-            // For now, this is a placeholder
             await axios.put(`/api/bookings/${selectedBooking.id}`, editFormData, {
                 headers: { Authorization: `Bearer ${token}` }
             });
@@ -146,13 +177,16 @@ const Bookings = () => {
         }
     };
 
-    const handleDelete = async (bookingId) => {
-        if (!window.confirm('Are you sure you want to delete this booking?')) {
-            return;
-        }
+    const handleDeleteClick = (booking) => {
+        setBookingToDelete(booking);
+        setDeleteDialogOpen(true);
+    };
+
+    const handleConfirmDelete = async () => {
+        if (!bookingToDelete) return;
 
         try {
-            await axios.delete(`/api/bookings/${bookingId}`, {
+            await axios.delete(`/api/bookings/${bookingToDelete.id}`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             setSuccess('Booking deleted successfully');
@@ -162,12 +196,99 @@ const Bookings = () => {
             console.error('Failed to delete booking', err);
             setError('Failed to delete booking');
             setTimeout(() => setError(''), 3000);
+        } finally {
+            setDeleteDialogOpen(false);
+            setBookingToDelete(null);
         }
     };
 
     const openRejectDialog = (booking) => {
         setSelectedBooking(booking);
         setRejectDialogOpen(true);
+    };
+
+    // New Handlers for Cancel and Refund
+    const handleCancelClick = (booking) => {
+        setSelectedBooking(booking);
+        setCancelDialogOpen(true);
+    };
+
+    const handleCancel = async () => {
+        if (!selectedBooking) return;
+
+        try {
+            await axios.put(`/api/bookings/${selectedBooking.id}/cancel`, null, {
+                params: { reason: cancellationReason },
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            setSuccess('Booking cancelled successfully');
+            setCancelDialogOpen(false);
+            setCancellationReason('');
+            setSelectedBooking(null);
+            fetchBookings();
+            setTimeout(() => setSuccess(''), 3000);
+        } catch (err) {
+            console.error('Failed to cancel booking', err);
+            setError('Failed to cancel booking');
+            setTimeout(() => setError(''), 3000);
+        }
+    };
+
+    const handleRefundClick = async (booking) => {
+        try {
+            setLoading(true);
+            const payment = await paymentService.getPaymentByBooking(booking.id);
+
+            if (payment.paymentStatus === 'COMPLETED') {
+                setRefundPaymentDetails(payment);
+                setRefundDialogOpen(true);
+            } else if (payment.paymentStatus === 'REFUNDED') {
+                setError('Payment has already been refunded');
+                setTimeout(() => setError(''), 3000);
+            } else {
+                setError('No completed payment found for this booking');
+                setTimeout(() => setError(''), 3000);
+            }
+        } catch (err) {
+            console.error('Failed to fetch payment details', err);
+            setError('Failed to fetch payment details or payment not found');
+            setTimeout(() => setError(''), 3000);
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleProcessRefund = async () => {
+        if (!refundPaymentDetails) return;
+
+        try {
+            await axios.post(`/api/payments/${refundPaymentDetails.id}/refund`, null, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            setSuccess('Refund processed successfully');
+            setRefundDialogOpen(false);
+            setRefundPaymentDetails(null);
+            fetchBookings(); // Refresh to update status if needed
+            setTimeout(() => setSuccess(''), 3000);
+        } catch (err) {
+            console.error('Failed to process refund', err);
+            setError('Failed to process refund');
+            setTimeout(() => setError(''), 3000);
+        }
+    };
+
+    const handleChangePage = (event, newPage) => {
+        setPage(newPage);
+    };
+
+    const handleChangeRowsPerPage = (event) => {
+        setRowsPerPage(parseInt(event.target.value, 10));
+        setPage(0);
+    };
+
+    const handleSearchChange = (event) => {
+        setSearchQuery(event.target.value);
+        setPage(0);
     };
 
     const getStatusColor = (status) => {
@@ -203,15 +324,30 @@ const Bookings = () => {
                 <Typography variant="h4">
                     Bookings Management
                 </Typography>
-                {canCreate && (
-                    <Button
-                        variant="contained"
-                        startIcon={<AddIcon />}
-                        onClick={() => navigate('/bookings/new')}
-                    >
-                        Create New Booking
-                    </Button>
-                )}
+                <Box sx={{ display: 'flex', gap: 2 }}>
+                    <TextField
+                        size="small"
+                        placeholder="Search bookings..."
+                        value={searchQuery}
+                        onChange={handleSearchChange}
+                        InputProps={{
+                            startAdornment: (
+                                <InputAdornment position="start">
+                                    <SearchIcon />
+                                </InputAdornment>
+                            ),
+                        }}
+                    />
+                    {canCreate && (
+                        <Button
+                            variant="contained"
+                            startIcon={<AddIcon />}
+                            onClick={() => navigate('/bookings/new')}
+                        >
+                            Create New Booking
+                        </Button>
+                    )}
+                </Box>
             </Box>
 
             {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
@@ -270,7 +406,7 @@ const Bookings = () => {
                                                         <EditIcon fontSize="small" />
                                                     </IconButton>
                                                 )}
-                                                {canApprove && booking.status === 'PENDING' && (
+                                                {canApprove && (booking.status === 'PENDING' || booking.status === 'PENDING_PAYMENT') && (
                                                     <>
                                                         <IconButton
                                                             size="small"
@@ -290,11 +426,36 @@ const Bookings = () => {
                                                         </IconButton>
                                                     </>
                                                 )}
+
+                                                {/* Cancel Action for Approved Bookings */}
+                                                {(canApprove || isAdmin) && booking.status === 'APPROVED' && (
+                                                    <IconButton
+                                                        size="small"
+                                                        color="warning"
+                                                        onClick={() => handleCancelClick(booking)}
+                                                        title="Cancel Booking"
+                                                    >
+                                                        <CancelIcon fontSize="small" />
+                                                    </IconButton>
+                                                )}
+
+                                                {/* Refund Action for Cancelled Bookings */}
+                                                {(canApprove || isAdmin) && booking.status === 'CANCELLED' && (
+                                                    <IconButton
+                                                        size="small"
+                                                        color="info"
+                                                        onClick={() => handleRefundClick(booking)}
+                                                        title="Process Refund"
+                                                    >
+                                                        <CurrencyExchangeIcon fontSize="small" />
+                                                    </IconButton>
+                                                )}
+
                                                 {canDelete && (
                                                     <IconButton
                                                         size="small"
                                                         color="error"
-                                                        onClick={() => handleDelete(booking.id)}
+                                                        onClick={() => handleDeleteClick(booking)}
                                                         title="Delete"
                                                     >
                                                         <DeleteIcon fontSize="small" />
@@ -308,6 +469,15 @@ const Bookings = () => {
                         )}
                     </TableBody>
                 </Table>
+                <TablePagination
+                    rowsPerPageOptions={[5, 10, 25]}
+                    component="div"
+                    count={totalElements}
+                    rowsPerPage={rowsPerPage}
+                    page={page}
+                    onPageChange={handleChangePage}
+                    onRowsPerPageChange={handleChangeRowsPerPage}
+                />
             </TableContainer>
 
             {/* Edit Booking Dialog */}
@@ -368,6 +538,72 @@ const Bookings = () => {
                     <Button onClick={() => setRejectDialogOpen(false)}>Cancel</Button>
                     <Button onClick={handleReject} variant="contained" color="error">
                         Reject
+                    </Button>
+                </DialogActions>
+            </Dialog>
+
+            {/* Cancel Dialog */}
+            <Dialog open={cancelDialogOpen} onClose={() => setCancelDialogOpen(false)}>
+                <DialogTitle>Cancel Booking</DialogTitle>
+                <DialogContent>
+                    <Typography gutterBottom>
+                        Are you sure you want to cancel this booking? This will notify the user.
+                    </Typography>
+                    <TextField
+                        fullWidth
+                        label="Cancellation Reason"
+                        multiline
+                        rows={4}
+                        value={cancellationReason}
+                        onChange={(e) => setCancellationReason(e.target.value)}
+                        margin="normal"
+                        required
+                    />
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setCancelDialogOpen(false)}>Abort</Button>
+                    <Button onClick={handleCancel} variant="contained" color="error">
+                        Cancel Booking
+                    </Button>
+                </DialogActions>
+            </Dialog>
+
+            {/* Refund Dialog */}
+            <Dialog open={refundDialogOpen} onClose={() => setRefundDialogOpen(false)}>
+                <DialogTitle>Process Refund</DialogTitle>
+                <DialogContent>
+                    <Typography gutterBottom>
+                        Initiate refund for the following payment?
+                    </Typography>
+                    {refundPaymentDetails && (
+                        <Box sx={{ mt: 2, p: 2, bgcolor: 'grey.100', borderRadius: 1 }}>
+                            <Typography variant="body2"><strong>Transaction ID:</strong> {refundPaymentDetails.transactionId}</Typography>
+                            <Typography variant="body2"><strong>Amount:</strong> ₹{refundPaymentDetails.totalAmount}</Typography>
+                            <Typography variant="body2"><strong>Date:</strong> {formatDateTime(refundPaymentDetails.paymentDate)}</Typography>
+                        </Box>
+                    )}
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setRefundDialogOpen(false)}>Close</Button>
+                    <Button onClick={handleProcessRefund} variant="contained" color="primary">
+                        Confirm Refund
+                    </Button>
+                </DialogActions>
+            </Dialog>
+
+            {/* Delete Confirmation Dialog */}
+            <Dialog open={deleteDialogOpen} onClose={() => setDeleteDialogOpen(false)}>
+                <DialogTitle>Confirm Delete</DialogTitle>
+                <DialogContent>
+                    <Typography>
+                        Are you sure you want to delete the booking for "{bookingToDelete?.eventName}"?
+                        This action cannot be undone.
+                    </Typography>
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setDeleteDialogOpen(false)}>Cancel</Button>
+                    <Button onClick={handleConfirmDelete} variant="contained" color="error">
+                        Delete
                     </Button>
                 </DialogActions>
             </Dialog>

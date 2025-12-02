@@ -22,11 +22,14 @@ import {
     Chip,
     IconButton,
     Alert,
-    CircularProgress
+    CircularProgress,
+    TablePagination,
+    InputAdornment
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
+import SearchIcon from '@mui/icons-material/Search';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
 
@@ -48,18 +51,35 @@ const UserManagement = () => {
         roleNames: []
     });
 
+    // Pagination and Search state
+    const [page, setPage] = useState(0);
+    const [rowsPerPage, setRowsPerPage] = useState(10);
+    const [searchQuery, setSearchQuery] = useState('');
+    const [totalElements, setTotalElements] = useState(0);
+
     const availableRoles = ['ADMIN', 'MANAGER', 'USER'];
 
     useEffect(() => {
         fetchUsers();
-    }, []);
+    }, [page, rowsPerPage, searchQuery]);
 
     const fetchUsers = async () => {
         try {
             const response = await axios.get('/api/users', {
+                params: {
+                    page: page,
+                    size: rowsPerPage,
+                    search: searchQuery
+                },
                 headers: { Authorization: `Bearer ${token}` }
             });
-            setUsers(response.data);
+            if (response.data.content) {
+                setUsers(response.data.content);
+                setTotalElements(response.data.totalElements);
+            } else {
+                setUsers(response.data);
+                setTotalElements(response.data.length);
+            }
         } catch (err) {
             console.error('Failed to fetch users', err);
             setError('Failed to load users');
@@ -162,6 +182,20 @@ const UserManagement = () => {
         }
     };
 
+    const handleChangePage = (event, newPage) => {
+        setPage(newPage);
+    };
+
+    const handleChangeRowsPerPage = (event) => {
+        setRowsPerPage(parseInt(event.target.value, 10));
+        setPage(0);
+    };
+
+    const handleSearchChange = (event) => {
+        setSearchQuery(event.target.value);
+        setPage(0);
+    };
+
     if (loading) {
         return (
             <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
@@ -174,13 +208,28 @@ const UserManagement = () => {
         <Box sx={{ width: '100%', m: 0, p: 0 }}>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
                 <Typography variant="h4">User Management</Typography>
-                <Button
-                    variant="contained"
-                    startIcon={<AddIcon />}
-                    onClick={() => handleOpenDialog()}
-                >
-                    Create New User
-                </Button>
+                <Box sx={{ display: 'flex', gap: 2 }}>
+                    <TextField
+                        size="small"
+                        placeholder="Search users..."
+                        value={searchQuery}
+                        onChange={handleSearchChange}
+                        InputProps={{
+                            startAdornment: (
+                                <InputAdornment position="start">
+                                    <SearchIcon />
+                                </InputAdornment>
+                            ),
+                        }}
+                    />
+                    <Button
+                        variant="contained"
+                        startIcon={<AddIcon />}
+                        onClick={() => handleOpenDialog()}
+                    >
+                        Create New User
+                    </Button>
+                </Box>
             </Box>
 
             {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
@@ -252,6 +301,15 @@ const UserManagement = () => {
                         )}
                     </TableBody>
                 </Table>
+                <TablePagination
+                    rowsPerPageOptions={[5, 10, 25]}
+                    component="div"
+                    count={totalElements}
+                    rowsPerPage={rowsPerPage}
+                    page={page}
+                    onPageChange={handleChangePage}
+                    onRowsPerPageChange={handleChangeRowsPerPage}
+                />
             </TableContainer>
 
             {/* Create/Edit User Dialog */}

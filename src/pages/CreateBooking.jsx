@@ -14,6 +14,7 @@ import {
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import PaymentDialog from '../components/PaymentDialog';
 
 const CreateBooking = () => {
     const { register, handleSubmit, formState: { errors } } = useForm();
@@ -21,6 +22,8 @@ const CreateBooking = () => {
     const [success, setSuccess] = useState('');
     const [loading, setLoading] = useState(false);
     const [venues, setVenues] = useState([]);
+    const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
+    const [createdBooking, setCreatedBooking] = useState(null);
     const navigate = useNavigate();
     const { token } = useAuth();
 
@@ -30,9 +33,17 @@ const CreateBooking = () => {
                 const response = await axios.get('/api/venues', {
                     headers: { Authorization: `Bearer ${token}` }
                 });
-                setVenues(response.data);
+                // Handle paginated response
+                if (response.data.content) {
+                    setVenues(response.data.content);
+                } else if (Array.isArray(response.data)) {
+                    setVenues(response.data);
+                } else {
+                    setVenues([]);
+                }
             } catch (err) {
                 console.error("Failed to fetch venues", err);
+                setVenues([]);
             }
         };
         fetchVenues();
@@ -60,21 +71,42 @@ const CreateBooking = () => {
                 numberOfAttendees: parseInt(data.numberOfAttendees)
             };
 
-            await axios.post('/api/bookings', payload, {
+            const response = await axios.post('/api/bookings', payload, {
                 headers: {
                     Authorization: `Bearer ${token}`
                 }
             });
 
-            setSuccess('Booking created successfully!');
-            setTimeout(() => {
-                navigate('/bookings');
-            }, 2000);
+            // Store the created booking and open payment dialog
+            const booking = response.data;
+            setCreatedBooking(booking);
+            setPaymentDialogOpen(true);
+            setSuccess('Booking created! Please complete the payment.');
         } catch (err) {
             console.error(err);
             setError(err.response?.data?.message || 'Failed to create booking. Please try again.');
         } finally {
             setLoading(false);
+        }
+    };
+
+    const handlePaymentSuccess = (payment) => {
+        setPaymentDialogOpen(false);
+        setSuccess('Payment successful! Redirecting to bookings...');
+        setTimeout(() => {
+            navigate('/bookings');
+        }, 2000);
+    };
+
+    const handlePaymentFailure = (payment) => {
+        // Payment failed, booking has been cancelled
+        setError('Payment failed. Your booking has been cancelled. Please try again.');
+    };
+
+    const handlePaymentDialogClose = () => {
+        setPaymentDialogOpen(false);
+        if (createdBooking) {
+            setError('Payment cancelled. Your booking has been created but requires payment to be confirmed.');
         }
     };
 
@@ -190,6 +222,15 @@ const CreateBooking = () => {
                     </Grid>
                 </form>
             </Paper>
+
+            {/* Payment Dialog */}
+            <PaymentDialog
+                open={paymentDialogOpen}
+                onClose={handlePaymentDialogClose}
+                booking={createdBooking}
+                onPaymentSuccess={handlePaymentSuccess}
+                onPaymentFailure={handlePaymentFailure}
+            />
         </Box>
     );
 };

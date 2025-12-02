@@ -9,14 +9,17 @@ import {
     Chip,
     CircularProgress,
     Alert,
-    Divider
+    Divider,
+    IconButton,
+    Button
 } from '@mui/material';
 import { useAuth } from '../context/AuthContext';
 import axios from 'axios';
 import { format } from 'date-fns';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 
 const Notifications = () => {
-    const { token, user } = useAuth();
+    const { token } = useAuth();
     const [notifications, setNotifications] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -30,38 +33,49 @@ const Notifications = () => {
             const response = await axios.get('/api/notifications', {
                 headers: { Authorization: `Bearer ${token}` }
             });
-            setNotifications(Array.isArray(response.data) ? response.data : []);
+
+            // Handle paginated response
+            if (response.data.content) {
+                setNotifications(response.data.content);
+            } else if (Array.isArray(response.data)) {
+                setNotifications(response.data);
+            } else {
+                setNotifications([]);
+            }
             setError('');
         } catch (err) {
             console.error('Failed to fetch notifications', err);
-            // If API doesn't exist yet, use mock data
-            const mockData = getMockNotifications();
-            setNotifications(mockData);
-            setError('');
+            setError('Failed to load notifications');
         } finally {
             setLoading(false);
         }
     };
 
-    // Mock notifications as fallback
-    const getMockNotifications = () => {
-        const roles = user?.roles || [];
-        if (roles.includes('ADMIN')) {
-            return [
-                { id: 1, message: 'New venue "Grand Hall" created', createdAt: new Date().toISOString(), read: false, type: 'INFO' },
-                { id: 2, message: 'User registration request: John Doe', createdAt: new Date(Date.now() - 3600000).toISOString(), read: false, type: 'ACTION_REQUIRED' },
-                { id: 3, message: 'System maintenance scheduled', createdAt: new Date(Date.now() - 7200000).toISOString(), read: true, type: 'INFO' },
-            ];
-        } else if (roles.includes('MANAGER')) {
-            return [
-                { id: 1, message: 'Booking #123 approved', createdAt: new Date(Date.now() - 600000).toISOString(), read: false, type: 'SUCCESS' },
-                { id: 2, message: 'New review for "Sunset Garden"', createdAt: new Date(Date.now() - 10800000).toISOString(), read: true, type: 'INFO' },
-            ];
-        } else {
-            return [
-                { id: 1, message: 'Your booking #456 is confirmed', createdAt: new Date(Date.now() - 86400000).toISOString(), read: false, type: 'SUCCESS' },
-                { id: 2, message: 'Reminder: Event tomorrow', createdAt: new Date(Date.now() - 172800000).toISOString(), read: true, type: 'INFO' },
-            ];
+    const handleMarkAsRead = async (notificationId) => {
+        try {
+            await axios.put(`/api/notifications/${notificationId}/read`, {}, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+
+            // Update local state
+            setNotifications(notifications.map(n =>
+                n.id === notificationId ? { ...n, isRead: true } : n
+            ));
+        } catch (err) {
+            console.error('Failed to mark notification as read', err);
+        }
+    };
+
+    const handleMarkAllAsRead = async () => {
+        try {
+            await axios.put('/api/notifications/mark-all-read', {}, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+
+            // Refresh notifications
+            await fetchNotifications();
+        } catch (err) {
+            console.error('Failed to mark all as read', err);
         }
     };
 
@@ -74,12 +88,19 @@ const Notifications = () => {
     };
 
     const getTypeColor = (type) => {
-        switch (type) {
-            case 'SUCCESS': return 'success';
-            case 'ACTION_REQUIRED': return 'warning';
-            case 'ERROR': return 'error';
-            default: return 'info';
+        switch (type?.toUpperCase()) {
+            case 'BOOKING_CREATED': return 'info';
+            case 'BOOKING_APPROVED': return 'success';
+            case 'BOOKING_REJECTED': return 'error';
+            case 'BOOKING_CANCELLED': return 'warning';
+            case 'VENUE_CREATED': return 'info';
+            default: return 'default';
         }
+    };
+
+    const getTypeLabel = (type) => {
+        if (!type) return 'NOTIFICATION';
+        return type.replace(/_/g, ' ');
     };
 
     if (loading) {
@@ -90,11 +111,24 @@ const Notifications = () => {
         );
     }
 
+    const unreadCount = notifications.filter(n => !n.isRead).length;
+
     return (
         <Box sx={{ width: '100%', m: 0, p: 0 }}>
-            <Typography variant="h4" gutterBottom>
-                Notifications
-            </Typography>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+                <Typography variant="h4">
+                    Notifications {unreadCount > 0 && `(${unreadCount} unread)`}
+                </Typography>
+                {unreadCount > 0 && (
+                    <Button
+                        variant="outlined"
+                        onClick={handleMarkAllAsRead}
+                        startIcon={<CheckCircleIcon />}
+                    >
+                        Mark All as Read
+                    </Button>
+                )}
+            </Box>
 
             {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
@@ -111,33 +145,51 @@ const Notifications = () => {
                             <React.Fragment key={notification.id}>
                                 <ListItem
                                     sx={{
-                                        bgcolor: notification.read ? 'transparent' : 'action.hover',
+                                        bgcolor: notification.isRead ? 'transparent' : 'action.hover',
                                         '&:hover': { bgcolor: 'action.selected' },
-                                        py: 2
+                                        py: 2,
+                                        cursor: notification.isRead ? 'default' : 'pointer'
                                     }}
+                                    onClick={() => !notification.isRead && handleMarkAsRead(notification.id)}
                                 >
                                     <ListItemText
                                         primary={
-                                            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 0.5 }}>
-                                                <Typography
-                                                    variant="body1"
-                                                    fontWeight={notification.read ? 400 : 600}
-                                                >
-                                                    {notification.message}
-                                                </Typography>
-                                                {notification.type && (
+                                            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 0.5 }}>
+                                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                                    <Typography
+                                                        variant="subtitle1"
+                                                        fontWeight={notification.isRead ? 400 : 600}
+                                                    >
+                                                        {notification.title}
+                                                    </Typography>
                                                     <Chip
-                                                        label={notification.type.replace('_', ' ')}
+                                                        label={getTypeLabel(notification.type)}
                                                         size="small"
                                                         color={getTypeColor(notification.type)}
                                                     />
+                                                </Box>
+                                                {!notification.isRead && (
+                                                    <IconButton
+                                                        size="small"
+                                                        onClick={(e) => {
+                                                            e.stopPropagation();
+                                                            handleMarkAsRead(notification.id);
+                                                        }}
+                                                    >
+                                                        <CheckCircleIcon fontSize="small" />
+                                                    </IconButton>
                                                 )}
                                             </Box>
                                         }
                                         secondary={
-                                            <Typography variant="caption" color="text.secondary">
-                                                {formatDateTime(notification.createdAt)}
-                                            </Typography>
+                                            <Box>
+                                                <Typography variant="body2" sx={{ mt: 0.5 }}>
+                                                    {notification.message}
+                                                </Typography>
+                                                <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: 'block' }}>
+                                                    {formatDateTime(notification.createdAt)}
+                                                </Typography>
+                                            </Box>
                                         }
                                     />
                                 </ListItem>

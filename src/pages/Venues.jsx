@@ -18,12 +18,15 @@ import {
     DialogTitle,
     DialogContent,
     DialogActions,
-    TextField
+    TextField,
+    TablePagination,
+    InputAdornment
 } from '@mui/material';
 import { useNavigate } from 'react-router-dom';
 import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
+import SearchIcon from '@mui/icons-material/Search';
 import axios from 'axios';
 import { useAuth } from '../context/AuthContext';
 
@@ -37,6 +40,8 @@ const Venues = () => {
     const [success, setSuccess] = useState('');
     const [editDialogOpen, setEditDialogOpen] = useState(false);
     const [editingVenue, setEditingVenue] = useState(null);
+    const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+    const [venueToDelete, setVenueToDelete] = useState(null);
     const [formData, setFormData] = useState({
         name: '',
         description: '',
@@ -48,6 +53,12 @@ const Venues = () => {
         imageUrl: ''
     });
 
+    // Pagination and Search state
+    const [page, setPage] = useState(0);
+    const [rowsPerPage, setRowsPerPage] = useState(10);
+    const [searchQuery, setSearchQuery] = useState('');
+    const [totalElements, setTotalElements] = useState(0);
+
     // Role checks
     const isAdmin = user?.roles?.includes('ADMIN');
     const isManager = user?.roles?.includes('MANAGER');
@@ -57,17 +68,29 @@ const Venues = () => {
     const canDelete = isAdmin;
     const showActions = canUpdate || canDelete;
 
-    // Fetch venues on mount
+    // Fetch venues on mount and when params change
     useEffect(() => {
         fetchVenues();
-    }, []);
+    }, [page, rowsPerPage, searchQuery]); // Re-fetch when these change
 
     const fetchVenues = async () => {
         try {
             const response = await axios.get('/api/venues', {
+                params: {
+                    page: page,
+                    size: rowsPerPage,
+                    search: searchQuery
+                },
                 headers: { Authorization: `Bearer ${token}` }
             });
-            setVenues(response.data);
+
+            if (response.data.content) {
+                setVenues(response.data.content);
+                setTotalElements(response.data.totalElements);
+            } else {
+                setVenues(response.data);
+                setTotalElements(response.data.length);
+            }
         } catch (err) {
             console.error('Failed to fetch venues', err);
             setError('Failed to load venues');
@@ -112,13 +135,16 @@ const Venues = () => {
         }
     };
 
-    const handleDelete = async (venueId) => {
-        if (!window.confirm('Are you sure you want to delete this venue?')) {
-            return;
-        }
+    const handleDeleteClick = (venue) => {
+        setVenueToDelete(venue);
+        setDeleteDialogOpen(true);
+    };
+
+    const handleConfirmDelete = async () => {
+        if (!venueToDelete) return;
 
         try {
-            await axios.delete(`/api/venues/${venueId}`, {
+            await axios.delete(`/api/venues/${venueToDelete.id}`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             setSuccess('Venue deleted successfully');
@@ -128,7 +154,24 @@ const Venues = () => {
             console.error('Failed to delete venue', err);
             setError('Failed to delete venue');
             setTimeout(() => setError(''), 3000);
+        } finally {
+            setDeleteDialogOpen(false);
+            setVenueToDelete(null);
         }
+    };
+
+    const handleChangePage = (event, newPage) => {
+        setPage(newPage);
+    };
+
+    const handleChangeRowsPerPage = (event) => {
+        setRowsPerPage(parseInt(event.target.value, 10));
+        setPage(0);
+    };
+
+    const handleSearchChange = (event) => {
+        setSearchQuery(event.target.value);
+        setPage(0);
     };
 
     if (loading) {
@@ -146,15 +189,30 @@ const Venues = () => {
                 <Typography variant="h4">
                     Venues Management
                 </Typography>
-                {canCreate && (
-                    <Button
-                        variant="contained"
-                        startIcon={<AddIcon />}
-                        onClick={() => navigate('/venues/new')}
-                    >
-                        Create New Venue
-                    </Button>
-                )}
+                <Box sx={{ display: 'flex', gap: 2 }}>
+                    <TextField
+                        size="small"
+                        placeholder="Search venues..."
+                        value={searchQuery}
+                        onChange={handleSearchChange}
+                        InputProps={{
+                            startAdornment: (
+                                <InputAdornment position="start">
+                                    <SearchIcon />
+                                </InputAdornment>
+                            ),
+                        }}
+                    />
+                    {canCreate && (
+                        <Button
+                            variant="contained"
+                            startIcon={<AddIcon />}
+                            onClick={() => navigate('/venues/new')}
+                        >
+                            Create New Venue
+                        </Button>
+                    )}
+                </Box>
             </Box>
 
             {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
@@ -220,7 +278,7 @@ const Venues = () => {
                                                     <IconButton
                                                         size="small"
                                                         color="error"
-                                                        onClick={() => handleDelete(venue.id)}
+                                                        onClick={() => handleDeleteClick(venue)}
                                                         title="Delete"
                                                     >
                                                         <DeleteIcon fontSize="small" />
@@ -234,6 +292,15 @@ const Venues = () => {
                         )}
                     </TableBody>
                 </Table>
+                <TablePagination
+                    rowsPerPageOptions={[5, 10, 25]}
+                    component="div"
+                    count={totalElements}
+                    rowsPerPage={rowsPerPage}
+                    page={page}
+                    onPageChange={handleChangePage}
+                    onRowsPerPageChange={handleChangeRowsPerPage}
+                />
             </TableContainer>
 
             {/* Edit Venue Dialog */}
@@ -310,6 +377,23 @@ const Venues = () => {
                     <Button onClick={handleCloseEditDialog}>Cancel</Button>
                     <Button onClick={handleUpdate} variant="contained" color="primary">
                         Update
+                    </Button>
+                </DialogActions>
+            </Dialog>
+
+            {/* Delete Confirmation Dialog */}
+            <Dialog open={deleteDialogOpen} onClose={() => setDeleteDialogOpen(false)}>
+                <DialogTitle>Confirm Delete</DialogTitle>
+                <DialogContent>
+                    <Typography>
+                        Are you sure you want to delete the venue "{venueToDelete?.name}"?
+                        This action cannot be undone.
+                    </Typography>
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setDeleteDialogOpen(false)}>Cancel</Button>
+                    <Button onClick={handleConfirmDelete} variant="contained" color="error">
+                        Delete
                     </Button>
                 </DialogActions>
             </Dialog>
